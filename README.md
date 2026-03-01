@@ -31,6 +31,20 @@ npm i
 npm run dev
 ```
 
+## Optional: HTTP bridge (non-MCP clients)
+Set `HTTP_PORT` and run the same server:
+
+```bash
+HTTP_PORT=8787 npm run dev
+```
+
+Endpoints:
+- `GET /health`
+- `GET /quote?tool=polymarket.edge_snapshot`
+- `POST /tool/polymarket.edge_snapshot` with JSON: `{ marketSlug, txHash?, from? }`
+
+If `txHash` is missing/invalid you’ll get a **402** JSON response with a quote.
+
 ## Expected paywall response
 If you call a paid tool without `txHash`, the tool returns:
 

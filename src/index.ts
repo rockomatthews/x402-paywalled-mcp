@@ -6,55 +6,14 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { makeQuote, verifyUsdcPaymentTx } from "./payments.js";
+import { startHttpBridge } from "./http.js";
+import { paymentErrorResponse, verifyPaymentOrThrow } from "./paywall.js";
 import { polymarketEdgeSnapshot, PolymarketEdgeSnapshotArgs } from "./tools/polymarket_edge_snapshot.js";
 
-const TOOL_PRICE_USDC: Record<string, string> = {
-  "polymarket.edge_snapshot": process.env.PRICE_EDGE_SNAPSHOT_USDC || "0.25",
-};
-
-function isPaidBypassEnabled() {
-  return process.env.PAYWALL_DISABLED === "true";
-}
-
-function toolQuote(toolName: string) {
-  const priceUsdc = TOOL_PRICE_USDC[toolName] || process.env.DEFAULT_PRICE_USDC || "1";
-  return makeQuote({
-    priceUsdc,
-    memo: `x402 tool call: ${toolName}`,
-  });
-}
-
-async function verifyPaymentOrThrow(toolName: string, input: any) {
-  if (isPaidBypassEnabled()) return;
-
-  const txHash = input?.txHash as `0x${string}` | undefined;
-  const from = input?.from as `0x${string}` | undefined;
-  if (!txHash) {
-    const quote = toolQuote(toolName);
-    const err: any = new Error("Payment required");
-    err.code = 402;
-    err.data = { quote };
-    throw err;
-  }
-
-  const quote = toolQuote(toolName);
-  const v = await verifyUsdcPaymentTx({
-    txHash,
-    to: quote.merchant as `0x${string}`,
-    from,
-    minAmountUsdc: quote.priceUsdc,
-  });
-
-  if (!v.ok) {
-    const err: any = new Error("Payment invalid");
-    err.code = 402;
-    err.data = { quote, reason: v.reason };
-    throw err;
-  }
-}
-
 async function main() {
+  // Optional HTTP bridge for non-MCP clients
+  startHttpBridge();
+
   const server = new Server(
     {
       name: "x402-paywalled-mcp",
@@ -107,22 +66,7 @@ async function main() {
     } catch (e: any) {
       if (e?.code === 402) {
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  error: "payment_required",
-                  quote: e.data?.quote,
-                  reason: e.data?.reason || null,
-                  howTo:
-                    "Pay Base USDC to quote.merchant then retry with {txHash}. You can optionally pass {from} to bind payer.",
-                },
-                null,
-                2
-              ),
-            },
-          ],
+          content: [{ type: "text", text: JSON.stringify(paymentErrorResponse(e), null, 2) }],
           isError: true,
         };
       }
